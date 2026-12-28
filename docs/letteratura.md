@@ -55,11 +55,21 @@ Ogni scelta di metodo presa finora che ha bisogno di una fonte nella tesi. I rif
 | 3 | scikit-learn | Pedregosa et al. 2011, *JMLR* |
 | 3-5 | Adattare tutto solo sul training (data leakage) | Kapoor e Narayanan 2023, *Patterns* |
 | 6 | Preprint che tratta il sottotipo come confondente | Riferimento esatto da recuperare (vedi "Per il DAG") |
-| 6 | Una fonte per ogni freccia del DAG (`src/dag.py`), soprattutto età → sottotipo (tripli negativi più frequenti nelle giovani), età → volume, età → habitat, età → pCR, sottotipo → volume, coorte → habitat (scanner e protocollo) | **Fonti da trovare.** Già indicate: sottotipo → habitat (studio di radiomica per il sottotipo, in "Radiomica contro sottotipo"); volume → pCR (Hylton et al. 2012, già letto) |
+| 6 | Una fonte per ogni freccia del DAG (`src/dag.py`), soprattutto età → sottotipo (tripli negativi più frequenti nelle giovani), età → volume, età → habitat, età → pCR, sottotipo → volume, coorte → habitat (scanner e protocollo) | **Fonti da trovare.** Già indicate: sottotipo → habitat (studio di radiomica per il sottotipo, in "Radiomica contro sottotipo"); volume → pCR (Goorts 2017, *Breast Cancer Res Treat*, PMID 28205044; Hylton 2012 solo per la variazione del volume durante la terapia) |
 | 6 | E-value per la sensibilità al confondimento non misurato | VanderWeele e Ding 2017, *Ann Intern Med* |
 | 6 | DoWhy | Sharma e Kiciman 2020 (arXiv) |
 | 4 | Entropia di Shannon delle frazioni degli habitat | Shannon 1948, *Bell System Technical Journal* |
 | 4 | Regioni connesse a 26 vicini (convenzione nella radiomica) | van Griethuysen et al. 2017, *Cancer Research* (pyradiomics; verificare che la connettività predefinita delle zone sia a 26 vicini) |
 | 4 | Adiacenza tra habitat (matrice di interazione spaziale) | Wu et al. 2018 (già in elenco) |
 | 4 | Filtro delle feature correlate con \|r\| > 0,9 | **Fonte da trovare** (soglia comune negli studi di radiomica) |
+| 5 | Coorte come variabile nei modelli | Wynants 2018, *Stat Methods Med Res* (PMID 27647815); Falconieri 2020, *Biom J* (PMID 31957077); Chyzhyk 2022, *GigaScience* (PMID 35277962). Abstract letti |
+| 5 | Verosimiglianza per il valore aggiunto, DeLong solo sul test | Demler 2012, *Stat Med* (PMID 22415937); Seshan 2013, *Stat Med* (PMID 23034816); Collins 2016, *Stat Med* (PMID 26553135, almeno 100 eventi). Abstract letti |
+| 5 | Logistica classica, ridge come sensibilità; numerosità | Van Calster 2020 (PMID 32401702) e Riley 2021 (PMID 33307188); Riley 2020, *BMJ* (PMID 32188600); van Smeden 2016 (PMID 27881078). Letti gli abstract, tranne Riley 2020 (criteri da una fonte secondaria): da aprire |
+| 5 | Ottimismo del modello con il bootstrap | Steyerberg 2001, *J Clin Epidemiol* (PMID 11470385). Abstract letto |
+| 5 | Frammentazione mancante riempita con le pazienti più simili | Troyanskaya 2001, *Bioinformatics* (PMID 11395428); Donders 2006, *J Clin Epidemiol* (PMID 16980149). Abstract letti |
+| 5 | Logaritmo del volume | **Fonte da trovare** (nessuna negli studi I-SPY controllati). Contro la divisione in classi: Royston 2006, *Stat Med* (PMID 16217841), abstract letto |
+| 5 | Sottotipi con il test di interazione | Brookes 2004, *J Clin Epidemiol* (PMID 15066682), abstract letto; Wang 2007, *N Engl J Med* (PMID 18032770), da leggere |
+| 5 | Validazione tra coorti con habitat ristimati | Kapoor 2023, *Patterns* (PMID 37720327); Debray 2015, *J Clin Epidemiol* (PMID 25179855). Abstract letti |
+| 5 | DeLong, indice di Youden, random forest come controllo, come riportare i risultati | DeLong 1988 (PMID 3203132); Youden 1950 (PMID 15405679, senza abstract); Christodoulou 2019 (PMID 30763612); TRIPOD+AI, Collins 2024 (PMID 38626948) |
+| 5 | Volume tenuto separato dalle feature di eterogeneità | Welch 2019, *Radiother Oncol* (PMID 30416044); Zhu 2026 (PMID 41965129). Abstract letti |
 | — | Esclusione di pazienti per problemi di acquisizione (rapporto del fondo) | Nessuna fonte specifica: è una regola nostra, motivata dai dati (roadmap, Fase 2) |
