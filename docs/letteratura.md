@@ -71,5 +71,6 @@ Ogni scelta di metodo presa finora che ha bisogno di una fonte nella tesi. I rif
 | 5 | Sottotipi con il test di interazione | Brookes 2004, *J Clin Epidemiol* (PMID 15066682), abstract letto; Wang 2007, *N Engl J Med* (PMID 18032770), da leggere |
 | 5 | Validazione tra coorti con habitat ristimati | Kapoor 2023, *Patterns* (PMID 37720327); Debray 2015, *J Clin Epidemiol* (PMID 25179855). Abstract letti |
 | 5 | DeLong, indice di Youden, random forest come controllo, come riportare i risultati | DeLong 1988 (PMID 3203132); Youden 1950 (PMID 15405679, senza abstract); Christodoulou 2019 (PMID 30763612); TRIPOD+AI, Collins 2024 (PMID 38626948) |
+| 5 | Validazione incrociata ripetuta e suoi intervalli | Krstajic 2014, *J Cheminform* (PMID 24678909); LeDell 2015, *Electron J Stat* (PMID 26279737); Bates 2024, *J Am Stat Assoc* (PMID 39308484, gli intervalli usuali sono troppo stretti). Abstract letti |
 | 5 | Volume tenuto separato dalle feature di eterogeneità | Welch 2019, *Radiother Oncol* (PMID 30416044); Zhu 2026 (PMID 41965129). Abstract letti |
 | — | Esclusione di pazienti per problemi di acquisizione (rapporto del fondo) | Nessuna fonte specifica: è una regola nostra, motivata dai dati (roadmap, Fase 2) |
