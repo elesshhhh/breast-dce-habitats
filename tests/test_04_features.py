@@ -161,6 +161,12 @@ def test_la_pcr_non_viene_letta():
     assert not any("pcr" in c.lower() for c in feat.COHORT_COLS)
 
 
+def test_bassa_captazione_diversa_da_problema_di_acquisizione():
+    assert feat.is_low_uptake(np.array([0.4, 0.5, 0.8]), 0.33)            # maschera a soglia ridotta
+    assert not feat.is_low_uptake(np.array([-0.3, 0.0, 0.8]), 0.33)       # PE <= 0: acquisizione
+    assert not feat.is_low_uptake(np.array([0.4, 0.8, 0.9]), 0.67)        # abbastanza voxel validi
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_")]
     for name, fn in tests:

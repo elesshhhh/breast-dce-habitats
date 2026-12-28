@@ -73,8 +73,15 @@ def test_centroide_piu_vicino():
 def test_ordine_fisso_degli_habitat():
     centers = np.array([[2.0, 0.0], [-1.0, 5.0], [-1.0, -3.0], [0.5, 0.0]])
     perm = hab.order_centers(centers)
-    # per log(PE) crescente, a parita' per variazione tardiva crescente
-    assert list(perm) == [2, 1, 3, 0]
+    # per variazione tardiva crescente, con il PE piu' alto (indice 0) per ultimo
+    assert list(perm) == [2, 3, 1, 0]
+
+
+def test_ordine_non_dipende_da_piccole_differenze_di_pe():
+    # plateau e crescita continua con PE quasi uguale: il plateau resta sempre H1
+    for d in (-0.05, 0.05):
+        centers = np.array([[0.0 + d, 0.2], [0.7, -0.1], [0.0, -0.04]])
+        assert list(hab.order_centers(centers)) == [2, 0, 1]
 
 
 def test_kmeans_ritrova_due_gruppi():

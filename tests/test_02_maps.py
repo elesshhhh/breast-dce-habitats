@@ -115,6 +115,12 @@ def test_regola_di_esclusione():
     assert len(maps.exclusion_reasons(0.5, 13.0, 0.1)) == 3
 
 
+def test_pixel_delle_immagini_ingrandite():
+    assert maps.pixel_spacing(1.2, 128) == 0.6      # ingrandita 2x: pixel dimezzato
+    assert maps.pixel_spacing(0.7, 256) == 0.7      # nativa
+    assert maps.pixel_spacing(0.5, 512) == 0.5      # ritagliata, non rimpicciolita
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_")]
     for name, fn in tests:

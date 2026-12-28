@@ -36,10 +36,15 @@ Decisioni (concordate, vedi docs/roadmap.md, Fase 3):
     piano (fetta per fetta) e' salvata come `eroded2d` per l'analisi di sensibilita' (Fase 4);
   - K-means principale (n_init = 10), GMM (covarianza piena) solo come confronto;
   - k scelto guardando le curve insieme (regola indicativa: il k piu' piccolo con silhouette
-    alta e ARI di stabilita' >= 0,8), mai guardando la pCR. Scelto k = 3 (analisi principale;
-    ARI 0,76, le tre forme di curva di Kuhl) con k = 2 come sensibilita' (unico con ARI >= 0,8);
-  - habitat numerati per PE crescente del centroide (poi variazione tardiva); 0 = voxel non
-    valido o fuori maschera;
+    alta e ARI di stabilita' >= 0,8), mai guardando la pCR. Scelto k = 3 (analisi principale,
+    le tre forme di curva di Kuhl) con k = 2 come sensibilita'. Scelta fatta su I-SPY1 (ARI 0,76
+    con k = 3) e confermata sulle due coorti insieme;
+  - habitat numerati per variazione tardiva crescente, con l'habitat a PE piu' alto sempre per
+    ultimo; 0 = voxel non valido o fuori maschera. Con k = 3: H1 plateau, H2 crescita continua,
+    H3 perfusione alta. (Prima si numerava per PE crescente: sulle due coorti insieme H1 e H2 si
+    sarebbero scambiati, perche' hanno PE quasi uguale; su I-SPY1 le due regole coincidono);
+  - modello stimato sul training di I-SPY1 + I-SPY2 insieme (28/12/2026), non piu' sul solo
+    I-SPY1: piu' stabile e rappresentativo di entrambe le coorti;
   - nome = perfusione "alta"/"bassa" rispetto al PE mediano del campione del training +
     forma della curva di Kuhl dalla variazione tardiva mediana dell'habitat (+-5%).
 """
@@ -47,6 +52,7 @@ Decisioni (concordate, vedi docs/roadmap.md, Fase 3):
 import argparse
 import importlib.util
 import io
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -90,6 +96,7 @@ N_STAB = 10                # ripetizioni della stabilita' (meta' delle pazienti)
 ARI_MIN = 0.8              # soglia indicativa di stabilita'
 LATE_TOL = maps.LATE_TOL   # +-5%: wash-out / plateau / crescita continua (Kuhl)
 N_FIG_PIDS = 6
+N_JOBS = 3                 # processi in parallelo
 FIG_PIDS_FIXED = ["ISPY1_1107"]   # bordo di falso wash-out visto in Fase 2
 
 
@@ -134,8 +141,10 @@ def nearest_center(Z, centers):
 
 
 def order_centers(centers):
-    """Permutazione che ordina i centroidi per log(PE) crescente, poi variazione tardiva."""
-    return np.lexsort((centers[:, 1], centers[:, 0]))
+    """Permutazione dei centroidi: variazione tardiva crescente, con il PE piu' alto per ultimo."""
+    centers = np.asarray(centers)
+    is_top = np.arange(len(centers)) == centers[:, 0].argmax()
+    return np.lexsort((centers[:, 1], is_top))
 
 
 def curve_shape(late, tol=LATE_TOL):
@@ -206,7 +215,7 @@ def fractions(hab, k):
 def load_patients():
     """Tabella delle pazienti con mappe: pid, cohort, split, exclude, n_valid."""
     qc = pd.read_csv(OUT / "maps_qc.csv")
-    cohort = pd.read_csv(OUT / "cohort.csv")[["pid", "split"]]
+    cohort = pd.read_csv(OUT / "cohort.csv", usecols=["pid", "split"])
     df = qc[["pid", "cohort", "exclude", "n_valid"]].merge(cohort, on="pid", how="left",
                                                           validate="one_to_one")
     if df["split"].isna().any():
@@ -242,25 +251,29 @@ def training_sample(pids, n_max=N_PER_PATIENT, seed=SEED):
 # --------------------------------------------------------------------------
 # Passo 1: scelta di k
 # --------------------------------------------------------------------------
-def select_k(Z, groups, pe, late):
-    rows, labels = [], {}
-    for k in K_RANGE:
-        km = fit_kmeans(Z, k)
-        perm = order_centers(km.cluster_centers_)
-        rank = np.empty(k, dtype=int)
-        rank[perm] = np.arange(k)
-        lab = rank[km.labels_]
-        labels[k] = lab
-        stab = stability(Z, groups, k)
-        gmm = GaussianMixture(k, covariance_type="full", n_init=3, random_state=SEED).fit(Z)
-        rows.append({"k": k, "inertia": km.inertia_,
-                     "silhouette": mean_silhouette(Z, lab),
-                     "ari_mean": stab.mean(), "ari_min": stab.min(),
-                     "gmm_bic": gmm.bic(Z),
-                     "ari_kmeans_gmm": adjusted_rand_score(lab, gmm.predict(Z)),
-                     "min_cluster_frac": np.bincount(lab).min() / lab.size})
-        print(f"  k = {k}: fatto", flush=True)
-    return pd.DataFrame(rows), labels
+def evaluate_k(Z, groups, k):
+    """Curve di un singolo k: (riga della tabella, etichette ordinate)."""
+    km = fit_kmeans(Z, k)
+    perm = order_centers(km.cluster_centers_)
+    rank = np.empty(k, dtype=int)
+    rank[perm] = np.arange(k)
+    lab = rank[km.labels_]
+    stab = stability(Z, groups, k)
+    gmm = GaussianMixture(k, covariance_type="full", n_init=3, random_state=SEED).fit(Z)
+    print(f"  k = {k}: fatto", flush=True)
+    return {"k": k, "inertia": km.inertia_,
+            "silhouette": mean_silhouette(Z, lab),
+            "ari_mean": stab.mean(), "ari_min": stab.min(),
+            "gmm_bic": gmm.bic(Z),
+            "ari_kmeans_gmm": adjusted_rand_score(lab, gmm.predict(Z)),
+            "min_cluster_frac": np.bincount(lab).min() / lab.size}, lab
+
+
+def select_k(Z, groups):
+    ks = list(K_RANGE)
+    with ProcessPoolExecutor(N_JOBS) as ex:
+        res = list(ex.map(evaluate_k, [Z] * len(ks), [groups] * len(ks), ks))
+    return pd.DataFrame([r for r, _ in res]), {k: lab for k, (_, lab) in zip(ks, res)}
 
 
 def describe_clusters(lab, pe, late, groups, k):
@@ -318,7 +331,7 @@ def run_selection(df):
     scaler = fit_scaler(X)
     Z = apply_scaler(X, scaler)
     print(f"Campione del training: {len(pids)} pazienti, {len(Z):,} voxel", flush=True)
-    tab, labels = select_k(Z, groups, pe, late)
+    tab, labels = select_k(Z, groups)
     tab.to_csv(OUT / "habitat_k_selection.csv", index=False)
     plot_k_selection(tab, labels, pe, late, FIG_DIR)
 
@@ -347,7 +360,9 @@ def run_selection(df):
 
 
 def print_setup(pids, X, scaler):
-    print(f"Pazienti del training (exclude == False): {len(pids)}")
+    n1 = sum(p.startswith("ISPY1_") for p in pids)
+    print(f"Pazienti del training (exclude == False): {len(pids)} "
+          f"(I-SPY1: {n1}, I-SPY2: {len(pids) - n1})")
     print(f"Voxel campionati: {len(X):,} (al massimo {N_PER_PATIENT} per paziente, seme {SEED})")
     print("Trasformazione (stimata sul campione del training):")
     for j, f in enumerate(FEATURES):
@@ -374,6 +389,23 @@ def assign_patient(pid, scaler, centers):
     Z = apply_scaler(features(m["pe"][valid], m["late"][valid]), scaler)
     hab = labels_to_volume(valid, nearest_center(Z, centers))
     return m, hab, erode_inplane(valid)
+
+
+def save_patient(r, scaler, centers, k):
+    """Assegna e salva gli habitat di una paziente; restituisce la riga delle frazioni."""
+    m, hab, er = assign_patient(r["pid"], scaler, centers)
+    np.savez_compressed(out_paths(k)["hab"] / f"{r['pid']}.npz", habitat=hab, eroded2d=er,
+                        bbox_start=m["bbox_start"], bbox_stop=m["bbox_stop"],
+                        full_shape=m["full_shape"], spacing_zyx=m["spacing_zyx"],
+                        k=k, pid=np.array(r["pid"]))
+    f = fractions(hab, k)
+    f_er = fractions(np.where(er, hab, 0), k)
+    row = {"pid": r["pid"], "cohort": r["cohort"], "split": r["split"],
+           "exclude": r["exclude"], "n_valid": int((hab > 0).sum()),
+           "n_eroded2d": int(er.sum())}
+    row.update({f"frac_h{h + 1}": x for h, x in enumerate(f)})
+    row.update({f"frac_h{h + 1}_eroded2d": x for h, x in enumerate(f_er)})
+    return row
 
 
 def run_final(df, k, figures=True):
@@ -403,22 +435,13 @@ def run_final(df, k, figures=True):
 
     P["hab"].mkdir(parents=True, exist_ok=True)
     rows = []
-    for i, r in df.iterrows():
-        m, hab, er = assign_patient(r["pid"], scaler, centers)
-        np.savez_compressed(P["hab"] / f"{r['pid']}.npz", habitat=hab, eroded2d=er,
-                            bbox_start=m["bbox_start"], bbox_stop=m["bbox_stop"],
-                            full_shape=m["full_shape"], spacing_zyx=m["spacing_zyx"],
-                            k=k, pid=np.array(r["pid"]))
-        f = fractions(hab, k)
-        f_er = fractions(np.where(er, hab, 0), k)
-        row = {"pid": r["pid"], "cohort": r["cohort"], "split": r["split"],
-               "exclude": r["exclude"], "n_valid": int((hab > 0).sum()),
-               "n_eroded2d": int(er.sum())}
-        row.update({f"frac_h{h + 1}": x for h, x in enumerate(f)})
-        row.update({f"frac_h{h + 1}_eroded2d": x for h, x in enumerate(f_er)})
-        rows.append(row)
-        if (i + 1) % 40 == 0:
-            print(f"  {i + 1}/{len(df)} pazienti", flush=True)
+    recs, n = df.to_dict("records"), len(df)
+    with ProcessPoolExecutor(N_JOBS) as ex:      # map restituisce i risultati in ordine
+        for i, row in enumerate(ex.map(save_patient, recs, [scaler] * n, [centers] * n, [k] * n,
+                                       chunksize=8), 1):
+            rows.append(row)
+            if i % 200 == 0:
+                print(f"  {i}/{n} pazienti", flush=True)
     fr = pd.DataFrame(rows)
     fr.to_csv(P["fractions"], index=False)
 
@@ -430,7 +453,7 @@ def run_final(df, k, figures=True):
         plot_final_scatter(pe, late, lab, names, P["fig"] / "habitats_scatter.png")
         fig_pids = pick_figure_pids(fr)
         files = maps.index_files()
-        cohort = pd.read_csv(OUT / "cohort.csv").set_index("pid")
+        cohort = maps.load_cohort().set_index("pid")
         for pid in fig_pids:
             habitat_figure(pid, cohort.loc[pid].copy(), files, names, k, P)
         buf.write(f"\nFigure (outputs/figures/habitats/k{k}/): habitats_scatter.png, "
@@ -472,12 +495,15 @@ def final_report(pids, X, scaler, k, desc, pe_ref, ari_gmm, cont, fr):
               + "  ".join(f"{s}: {n}" for s, n in inc["split"].value_counts().sort_index().items())
               + f"; escluse (solo per sensibilita'): {fr['exclude'].sum()}")
         cols = [f"frac_h{h + 1}" for h in range(k)]
-        print("\nFrazione di volume per habitat, mediana per paziente [p25 - p75], per split")
-        out = {}
-        for s, g in inc.groupby("split"):
-            out[s] = [f"{g[c].median():.2f} [{g[c].quantile(.25):.2f}-{g[c].quantile(.75):.2f}]"
-                      for c in cols]
-        print(pd.DataFrame(out, index=[f"H{h + 1}" for h in range(k)]).to_string())
+        for by in ("split", "cohort", ["cohort", "split"]):
+            print("\nFrazione di volume per habitat, mediana per paziente [p25 - p75], per "
+                  + (by if isinstance(by, str) else " e ".join(by)))
+            out = {}
+            for s, g in inc.groupby(by):
+                name = s if isinstance(s, str) else " ".join(s)
+                out[name] = [f"{g[c].median():.2f} "
+                             f"[{g[c].quantile(.25):.2f}-{g[c].quantile(.75):.2f}]" for c in cols]
+            print(pd.DataFrame(out, index=[f"H{h + 1}" for h in range(k)]).to_string())
         print("\nPazienti con almeno il 5% del tumore nell'habitat (incluse)")
         print("  " + "  ".join(f"H{h + 1}: {(inc[c] >= 0.05).sum()}" for h, c in enumerate(cols)))
         n_hab = (inc[cols] >= 0.05).sum(axis=1)

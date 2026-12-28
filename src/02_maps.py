@@ -26,15 +26,19 @@ Decisioni (concordate, vedi docs/roadmap.md, Fase 2):
     PE e variazione tardiva se pre <= 0, SER se late - pre <= 0. Un voxel con SER NaN
     resta valido per PE e variazione tardiva; i casi sono contati nel report;
   - nessun taglio dei valori estremi: si decide in Fase 3, insieme al clustering;
-  - ESCLUSIONE per problemi di acquisizione (colonna `exclude`), regola oggettiva decisa
-    dopo il controllo visivo e senza guardare la pCR. Una paziente e' esclusa se
+  - ESCLUSIONE (colonna `exclude`), regola oggettiva decisa dopo il controllo visivo di I-SPY1
+    e senza guardare la pCR, confermata senza modifiche su I-SPY2 (28/12/2026). Una paziente e' esclusa se
       * il rapporto early/pre o late/pre dell'intensita' mediana del tessuto FUORI dal tumore
         esce da [0,9; 2,5] (un'intera fase piu' chiara o piu' scura: guadagno o serie
         sbagliata; nella coorte I-SPY1 l'1-99 percentile e' 0,93-1,97), oppure
-      * meno del 50% dei voxel della maschera e' valido.
+      * meno del 50% dei voxel della maschera e' valido (in I-SPY2 non e' un problema di
+        acquisizione: sono tumori a bassa captazione, con la maschera del dataset che parte da
+        PE 0,30-0,60 invece di 0,70).
     Le mappe delle escluse vengono comunque salvate (analisi di sensibilita');
   - colonna `flag` (solo informativa): > 10% della maschera con PE < 0,70 o late <= pre;
-  - spacing preso dal CSV (slice_thick, xy_spacing): l'header NIfTI dichiara 1x1x1 mm;
+  - spacing preso dal CSV (slice_thick, xy_spacing): l'header NIfTI dichiara 1x1x1 mm.
+    Correzione dei metadati: le immagini native 128x128 (2 pazienti I-SPY2) sono state portate
+    a 256x256 raddoppiando i pixel, ma il CSV riporta il pixel originale -> vedi pixel_spacing;
   - le immagini hanno assi (z, y, x);
   - la tolleranza +-5% sulla variazione tardiva serve solo per le frazioni descrittive
     (wash-out / plateau / crescita continua), non per escludere voxel.
@@ -42,6 +46,7 @@ Decisioni (concordate, vedi docs/roadmap.md, Fase 2):
 
 import argparse
 import io
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -65,10 +70,12 @@ PE_MIN = 0.70        # soglia FTV nominale del trial
 PE_EPS = 1e-9        # tolleranza numerica sul confronto PE >= PE_MIN
 LATE_TOL = 0.05      # +-5%: plateau (solo descrittivo)
 FLAG_FRAC = 0.10     # flag se > 10% dei voxel della maschera ha PE < 0,70 oppure late <= pre
+IMG_XY = 256         # lato nel piano delle immagini MinCrop
 BG_DILATE = 5        # voxel di margine attorno al tumore esclusi dal "fondo"
 BG_RANGE = (0.9, 2.5)  # rapporti early/pre e late/pre del fondo accettati (estremi inclusi)
 MIN_FRAC_VALID = 0.5   # frazione minima di voxel validi nella maschera
 N_FIG_EXTRA = 6      # pazienti non segnalate nelle figure di controllo
+N_JOBS = 4           # processi in parallelo (3 volumi per paziente in memoria)
 
 # motivo di ogni voxel (mappa `reason`)
 REASON_OUTSIDE = 0   # fuori dalla maschera
@@ -152,6 +159,11 @@ def curve_fractions(late, tol=LATE_TOL):
 # --------------------------------------------------------------------------
 # File
 # --------------------------------------------------------------------------
+def load_cohort():
+    """outputs/cohort.csv senza la colonna dell'esito: la pCR non viene mai letta."""
+    return pd.read_csv(OUT / "cohort.csv", usecols=lambda c: c != "pCR")
+
+
 def index_files():
     """{nome file: percorso} per maschere e fasi delle coorti scaricate."""
     files = {}
@@ -172,6 +184,15 @@ def patient_files(row, files):
     return {k: files[n] for k, n in names.items()}
 
 
+def pixel_spacing(xy_spacing, n_xy):
+    """Lato del pixel (mm) nelle immagini MinCrop 256x256.
+
+    Le immagini native piu' grandi sono ritagliate (pixel invariato); quelle piu' piccole sono
+    ingrandite, quindi il pixel del CSV (nativo) va ridotto in proporzione: 128 -> meta'.
+    """
+    return xy_spacing * min(n_xy / IMG_XY, 1.0)
+
+
 def load_patient(row, files):
     paths = patient_files(row, files)
     vols = {k: nib.load(p).get_fdata() for k, p in paths.items()}
@@ -179,7 +200,8 @@ def load_patient(row, files):
     shapes = {v.shape for v in vols.values()}
     if len(shapes) != 1:
         raise ValueError(f"{row['pid']}: shape diverse tra fasi e maschera: {shapes}")
-    spacing = np.array([row["slice_thick"], row["xy_spacing"], row["xy_spacing"]])  # (z, y, x)
+    xy = pixel_spacing(row["xy_spacing"], row["n_xy"])
+    spacing = np.array([row["slice_thick"], xy, xy])  # (z, y, x)
     return vols, spacing
 
 
@@ -331,7 +353,7 @@ def report(qc, pooled, skipped):
               + (f" -> {', '.join(skipped[:10])}{' ...' if len(skipped) > 10 else ''}"))
 
     ex = qc[qc["exclude"]]
-    print(f"\nPazienti ESCLUSE (problemi di acquisizione): {len(ex)} -> incluse {len(qc) - len(ex)}")
+    print(f"\nPazienti ESCLUSE (fondo anomalo o pochi voxel validi): {len(ex)} -> incluse {len(qc) - len(ex)}")
     with pd.option_context("display.float_format", "{:.3f}".format, "display.width", 250,
                            "display.max_colwidth", 100):
         print(ex[["pid", "n_mask", "frac_valid", "bg_early_pre", "bg_late_pre", "exclude_motivo"]]
@@ -401,23 +423,26 @@ def main():
 
     MAPS_DIR.mkdir(parents=True, exist_ok=True)
     FIG_DIR.mkdir(parents=True, exist_ok=True)
-    cohort = pd.read_csv(OUT / "cohort.csv")
+    cohort = load_cohort()
     if args.pids:
         cohort = cohort[cohort["pid"].isin(args.pids)]
     files = index_files()
 
     rows, pooled, skipped = [], {"pe": [], "ser": [], "late": []}, []
     todo = [r for _, r in cohort.iterrows()]
-    for i, r in enumerate(todo, 1):
+    for r in todo:
         if patient_files(r, files) is None:
             skipped.append(r["pid"])
-            continue
-        qc_row, vox = process_patient(r, files)
-        rows.append(qc_row)
-        for k in pooled:
-            pooled[k].append(vox[k])
-        if i % 20 == 0:
-            print(f"  {i}/{len(todo)} pazienti", flush=True)
+    todo = [r for r in todo if r["pid"] not in set(skipped)]
+    with ProcessPoolExecutor(N_JOBS) as ex:      # map restituisce i risultati in ordine
+        own = [patient_files(r, files) for r in todo]
+        jobs = ex.map(process_patient, todo, [{p.name: p for p in f.values()} for f in own])
+        for i, (qc_row, vox) in enumerate(jobs, 1):
+            rows.append(qc_row)
+            for k in pooled:
+                pooled[k].append(vox[k])
+            if i % 50 == 0:
+                print(f"  {i}/{len(todo)} pazienti", flush=True)
     qc = pd.DataFrame(rows)
 
     buf = io.StringIO()
