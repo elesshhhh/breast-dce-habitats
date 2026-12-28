@@ -24,8 +24,8 @@
   - SER = (S1 − S0) / (S2 − S0)
 - FTV = voxel con PE sopra soglia (70% nominale, adattata per sito).
 - Peak SER = media SER più alta su una piccola regione connessa nel tumore.
-- AUC per pCR (univariata): volume early 0,70; peak SER early 0,57; più alte a metà/fine terapia.
-  → Pre-trattamento la sola cinetica predice poco: coerente con la nostra domanda "aggiunge qualcosa al sottotipo?".
+- AUC per pCR (univariata, Tabella 5): i predittori sono **rapporti rispetto alla risonanza iniziale**. Dopo un ciclo di terapia: volume 0,70, peak SER 0,57; tra i due regimi 0,72 e 0,71; prima dell'intervento 0,70 e 0,71.
+  → **Non sono AUC pre-trattamento** (corretto il 28/12/2026: "early" qui indica il momento della risonanza durante la terapia, non la fase early del contrasto). Hylton 2012 non dice quanto predice la sola risonanza iniziale.
 - Limite dichiarato: risoluzione temporale bassa → niente modelli farmacocinetici; SER meno interpretabile fisiologicamente.
 
 ## 3. Kuhl et al. 1999 – curve tempo-intensità (Radiology, doi:10.1148/radiology.211.1.r99ap38101)
@@ -43,4 +43,4 @@
 1. Usare solo misure relative (PE, SER, variazione tardiva): le intensità grezze variano per scanner.
 2. Le maschere I-SPY includono solo voxel con PE ≥ ~70%: gli habitat descriveranno l'eterogeneità **del tessuto che capta**, non la necrosi. Da dichiarare come limite. Verificato in Fase 1 sui 5 pazienti demo I-SPY con fasi DCE: PE minimo nella maschera = 0,700 esatto, nessun voxel sotto 0,70.
 3. In termini di SER: > 1 ≈ wash-out (tipo III), ≈ 1 plateau (tipo II), < 1 crescita continua (tipo I).
-4. Riferimenti di confronto pre-trattamento: AUC modeste (~0,6-0,7) nella letteratura I-SPY.
+4. Riferimenti di confronto pre-trattamento: Fridman 2026 (ViT, stesso dataset), AUC 0,72 in totale. Le AUC di Hylton 2012 non sono pre-trattamento (vedi sezione 2).
