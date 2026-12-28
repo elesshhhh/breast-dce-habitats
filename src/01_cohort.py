@@ -3,6 +3,7 @@ Fase 1 - Definizione della coorte e Tabella 1.
 
 Uso (dalla cartella principale della repo, con l'ambiente attivo):
     python src/01_cohort.py
+    python src/01_cohort.py --solo-ritaglio   # solo la colonna mask_frac_in_crop
 
 Cosa fa:
   1. applica i criteri di inclusione e salva outputs/cohort.csv
@@ -28,7 +29,9 @@ Decisioni (concordate):
     mancanti come riga esplicita, nessun p-value.
 """
 
+import importlib.util
 import io
+import sys
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -37,6 +40,10 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("maps", ROOT / "src" / "02_maps.py")
+maps = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(maps)
+
 DATA = ROOT / "data"
 CSV = DATA / "BreastDCEDL_metadata_min_crop.csv"
 DEMO = DATA / "demo" / "BreastDCEDL_demo_data"
@@ -320,7 +327,8 @@ def check_full_masks(c):
             img = nib.load(masks[mname])
             if img.shape[1:] != (256, 256):
                 bad_shape.append(r["pid"])
-            vol = (np.asarray(img.dataobj) > 0).sum() * r["slice_thick"] * r["xy_spacing"] ** 2 / 1000
+            xy = maps.pixel_spacing(r["xy_spacing"], r["n_xy"])
+            vol = (np.asarray(img.dataobj) > 0).sum() * r["slice_thick"] * xy ** 2 / 1000
             frac[i] = round(vol / r["tum_vol"], 4)
         print(f"{lab}: {len(sub) - len(no_mask)}/{len(sub)} maschere trovate"
               + (f"; mancanti: {', '.join(no_mask)}" if no_mask else ""))
@@ -332,8 +340,27 @@ def check_full_masks(c):
     return frac
 
 
+def update_crop_column():
+    """Ricalcola solo mask_frac_in_crop in outputs/cohort.csv, dopo il download di una coorte.
+
+    Le altre colonne sono ricopiate come testo, identiche; la Tabella 1 e le tabelle della pCR
+    non vengono rifatte.
+    """
+    path = OUT / "cohort.csv"
+    cols = ["pid", "cohort", "pre", "post_early", "post_late", "slice_thick", "xy_spacing",
+            "n_xy", "tum_vol"]
+    frac = check_full_masks(pd.read_csv(path, usecols=cols))
+    full = pd.read_csv(path, dtype=str, keep_default_na=False)
+    full["mask_frac_in_crop"] = ["" if pd.isna(v) else repr(float(v)) for v in frac]
+    full.to_csv(path, index=False)
+    print("\nAggiornata la colonna mask_frac_in_crop di outputs/cohort.csv")
+
+
 # --------------------------------------------------------------------------
 def main():
+    if "--solo-ritaglio" in sys.argv[1:]:
+        update_crop_column()
+        return
     OUT.mkdir(exist_ok=True)
     df = pd.read_csv(CSV)
 

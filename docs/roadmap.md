@@ -141,6 +141,19 @@ Decidilo subito, perché se la scelta arriva tardi blocca tutto il resto.
 
   Servono come "coordinate" di ogni voxel per il clustering degli habitat (Fase 3).
 
+**Estensione a I-SPY2** (28/12/2026, senza leggere la pCR)
+- **File**: archivio `BreastDCEDL_ISPY2_min_crop.tar.gz` (13,63 GB, MD5 uguale a quello di Zenodo). Tutte le 982 pazienti hanno maschera e 3 fasi, con shape coerenti (256×256 nel piano). Nessun tumore è tagliato dal ritaglio (`mask_frac_in_crop` = 1 per tutte); in 17 pazienti la maschera tocca la prima o l'ultima fetta, ma il volume coincide con `tum_vol`.
+- **Correzione di un errore nei metadati**: ISPY2-726091 e ISPY2-934459 (entrambe del training) hanno immagini native 128×128, portate a 256×256 copiando ogni pixel in un blocco 2×2. Il CSV riporta però il pixel nativo, quindi il volume della maschera risultava 4 volte `tum_vol`. Il lato del pixel è stato dimezzato (`pixel_spacing` in `src/02_maps.py`) e il volume torna. PE e variazione tardiva non cambiano; cambiano le misure in mm³ e mm² della Fase 4.
+- **Regressione**: con gli script aggiornati, le 166 mappe di I-SPY1 e la loro tabella di controllo sono identiche a prima.
+- **Tempi delle fasi**: "late" è l'acquisizione 2 o 5 in I-SPY1 e quasi sempre la 5 o la 6 in I-SPY2, ma i tempi nominali coincidono: circa 2,5 min (early) e 7,5 min (late) in entrambi i trial. I tempi reali di ogni paziente non sono nel dataset (limite).
+- **Soglie di esclusione: confermate senza modifiche** (decisione dell'utente, 28/12/2026). Escludono **17 pazienti I-SPY2** su 982 (13 train, 2 val, 2 test):
+  - **4 per il fondo** sopra 2,5: ISPY2-172168, 246134, 493519, 960490 (rapporti massimi tra 2,57 e 3,32). A occhio le immagini sembrano normali; non si distingue una forte captazione del tessuto sano da una pre troppo scura. In I-SPY2 il fondo è in generale più alto (mediana early/pre 1,45 e late/pre 1,57, 99° percentile 2,29 per entrambi);
+  - **13 per meno del 50% di voxel validi** (dall'1,4% al 46,1%). **Non è un problema di acquisizione**: in 33 pazienti I-SPY2 il PE minimo nella maschera è tra 0,30 e 0,60, quindi la maschera sembra costruita con una soglia più bassa di 0,70. Sono tumori a bassa captazione: di quei 33, 13 scendono sotto il 50% e 20 restano incluse con i soli voxel a PE ≥ 0,70. Sottotipi delle 13: 6 HR+/HER2−, 4 HER2+, 3 triplo negativo.
+- **Sensibilità prevista per la Fase 5**: rimettere dentro le 17, usando per le 13 a bassa captazione tutta la maschera.
+- **Alternative scartate**: *recuperare le 13 nell'analisi principale con la loro soglia ridotta* ("voxel valido" avrebbe un significato diverso solo per loro); *allargare l'intervallo del fondo* (sarebbe una soglia adattata ai dati appena visti).
+- **Coorte per gli habitat: 1.125 pazienti** (866 train, 129 val, 130 test): I-SPY1 160 (95 / 32 / 33) e I-SPY2 965 (771 / 97 / 97).
+- **Confronto tra le coorti** (mediana dei valori mediani per paziente, incluse): PE 1,54 in I-SPY1 e 1,17 in I-SPY2; variazione tardiva 0,00 e +0,01. In I-SPY2 il PE è quindi più basso e meno variabile, mentre la forma della curva è simile.
+
 ---
 
 ## Fase 3: Clustering degli habitat (settimane 2-3)
@@ -165,7 +178,7 @@ Decidilo subito, perché se la scelta arriva tardi blocca tutto il resto.
 
   | k | silhouette | ARI medio (min) | BIC GMM | ARI K-means/GMM |
   |---|---|---|---|---|
-  | 2 | 0,40 | 0,84 (0,66) | 997.839 | 0,85 |
+  | 2 | 0,40 | 0,83 (0,66) | 997.839 | 0,85 |
   | 3 | 0,35 | 0,76 (0,60) | 986.487 | 0,72 |
   | 4 | 0,35 | 0,45 (0,35) | 980.866 | 0,38 |
   | 5 | 0,34 | 0,67 (0,45) | 981.275 | 0,71 |
@@ -219,7 +232,50 @@ Decidilo subito, perché se la scelta arriva tardi blocca tutto il resto.
 - *Punti aperti per la Fase 4*:
   - ripetere le feature con la maschera erosa (`eroded2d`) e con k = 2 come sensibilità;
   - le frazioni sommano a 1, quindi una delle tre è ridondante nei modelli;
-  - con I-SPY2 decidere se riadattare il modello sul training I-SPY1 + I-SPY2 e ricontrollare i parametri della trasformazione e la stabilità di k.
+  - con I-SPY2 decidere se riadattare il modello sul training I-SPY1 + I-SPY2 e ricontrollare i parametri della trasformazione e la stabilità di k (**fatto, vedi sotto**).
+- **Nota sullo scatter**: la striscia vicino a PE = 1 viene dalle intensità a numeri interi (in I-SPY1 l'1,06% dei voxel validi del training ha PE esattamente 1) e non tocca gli habitat.
+
+**Estensione a I-SPY2: modello rifatto sulle due coorti insieme** (28/12/2026, senza leggere la pCR). Questi risultati sostituiscono quelli su I-SPY1 riportati sopra, che restano come storia delle scelte.
+- **Decisione dell'utente: K-means ristimato sul training di I-SPY1 + I-SPY2** (866 pazienti: 95 + 771; 1.713.421 voxel), con le stesse variabili, lo stesso campionamento e gli stessi parametri. Val, test ed escluse ricevono gli habitat dal modello congelato. Trasformazione: PE tagliato in [0,70; 3,89], variazione tardiva in [−0,45; 0,62].
+- **Perché**, con un confronto fatto prima di scegliere sul solo training:
+  - stabilità con k = 3 di 0,94 contro 0,77 del modello di I-SPY1 (confronto rapido: 6 divisioni, sotto-campione di 250.000 voxel; valore definitivo 0,95);
+  - il modello di I-SPY1 è tarato su un PE più alto (mediana del campione 1,52 contro 1,15 in I-SPY2) e metterebbe sotto il 5% di H3 il 35% delle pazienti di training I-SPY2 (14% con il modello insieme);
+  - a parità di significato, i due modelli danno lo stesso habitat a circa l'82% dei voxel.
+- **Alternativa scartata**: *applicare a I-SPY2 il modello di I-SPY1*. Non cambia i risultati di I-SPY1 e tiene I-SPY2 del tutto fuori dalla stima, ma impara da 95 pazienti e rappresenta male la coorte più grande.
+- **Conseguenza da ricordare**: I-SPY2 è l'89% delle pazienti di training, quindi pesa di più. Un modello stimato solo su I-SPY2 dà lo stesso habitat al 96% dei voxel.
+- **Ordine degli habitat**: ora per variazione tardiva crescente, con l'habitat a PE più alto sempre per ultimo. Con la vecchia regola (PE crescente) H1 e H2 si sarebbero scambiati, perché hanno PE quasi uguale. Così i nomi restano quelli di prima e H1 resta il riferimento. Su I-SPY1 le due regole danno lo stesso ordine.
+- **Scelta di k ricontrollata** (stessa procedura di prima):
+
+  | k | silhouette | ARI medio (min) | BIC GMM | ARI K-means/GMM |
+  |---|---|---|---|---|
+  | 2 | 0,39 | 0,94 (0,82) | 9.288.517 | 0,65 |
+  | 3 | 0,36 | 0,95 (0,91) | 9.210.633 | 0,36 |
+  | 4 | 0,35 | 0,93 (0,88) | 9.167.035 | 0,41 |
+  | 5 | 0,33 | 0,84 (0,73) | 9.159.602 | 0,38 |
+  | 6 | 0,33 | 0,92 (0,84) | 9.148.118 | 0,46 |
+
+  **k = 3 confermato** come analisi principale, k = 2 come sensibilità. Ora k = 3 supera la soglia di 0,8 ed è il più stabile. Restano due cose da dichiarare: la regola "il k più piccolo" indicherebbe ancora k = 2, e la stabilità non distingue più tra i k (anche k = 4 è a 0,93, mentre su I-SPY1 era 0,45).
+- **Habitat, k = 3** (unità originali, campione del training):
+
+  | Habitat | Nome | Quota del campione | PE mediano [IQR] | Var. tardiva mediana [IQR] |
+  |---|---|---|---|---|
+  | H1 | perfusione bassa, plateau | 38% | 1,06 [0,90–1,23] | −0,04 [−0,11; 0,02] |
+  | H2 | perfusione bassa, crescita continua | 32% | 0,95 [0,81–1,17] | +0,20 [0,14; 0,29] |
+  | H3 | perfusione alta, wash-out | 30% | 1,85 [1,61–2,24] | −0,08 [−0,16; 0,01] |
+
+- **Limite: l'accordo con la GMM scende a 0,36** (0,72 su I-SPY1). La GMM divide H1 tra due componenti (66% e 33%), una condivisa con H3 e l'altra con H2. Conferma che lo spazio è un continuo: la suddivisione è riproducibile con K-means, ma dipende dal metodo.
+- **Frazioni per paziente** (1.125 incluse, mediana). Gli split sono simili tra loro, le coorti no:
+
+  | Habitat | Train | Val | Test | I-SPY1 | I-SPY2 |
+  |---|---|---|---|---|---|
+  | H1 | 0,35 | 0,34 | 0,40 | 0,14 | 0,37 |
+  | H2 | 0,29 | 0,29 | 0,28 | 0,21 | 0,30 |
+  | H3 | 0,27 | 0,29 | 0,25 | 0,52 | 0,25 |
+
+  La differenza segue il PE più basso di I-SPY2. Dai dati non si può dire se dipenda da scanner e protocollo o dai tumori: la **coorte** va tenuta in conto nei modelli, come previsto dal DAG.
+- Habitat con almeno il 5% del tumore: 3 in 912 pazienti, 2 in 203, 1 in 10. L'erosione nel piano lascia il 58,6% dei voxel e sposta le frazioni mediane di H2 di −0,10 e di H3 di +0,08.
+- **k = 2**: H1 "perfusione bassa, crescita continua" (53%, PE 0,94, variazione tardiva +0,12), H2 "perfusione alta, wash-out" (47%, PE 1,60, variazione tardiva −0,09).
+- *Punto aperto per la Fase 5*: nella validazione tra coorti (addestrare su I-SPY2, testare su I-SPY1) il modello degli habitat andrebbe stimato sul solo training I-SPY2, altrimenti le pazienti I-SPY1 hanno contribuito a definire gli habitat (anche se senza pCR).
 
 ---
 
@@ -255,7 +311,7 @@ Decidilo subito, perché se la scelta arriva tardi blocca tutto il resto.
   L'imputazione si decide in Fase 5, stimata sul solo training.
 - **Pazienti escluse in Fase 2**: le stesse feature (k = 3, maschera intera) sono calcolate anche per le 6 escluse per problemi di acquisizione, in un file a parte (`outputs/features_qc_excluded.csv`), solo per un'eventuale analisi di sensibilità in Fase 5. `features.csv` resta di 160 righe. Come atteso, 4 di loro hanno tutto il tumore in un solo habitat (entropia 0): è l'effetto dell'artefatto di acquisizione.
 - **Frazioni che sommano a 1**: tutte e tre restano nel file; **nei modelli si toglie H1**, che diventa il riferimento, e si usano H2 e H3. Il confine instabile del clustering è quello tra H1 e H2: la GMM assegna il 31% di H2 alla componente di H1. Per questo togliere H2 non eliminerebbe l'instabilità. H1 è inoltre l'habitat più grande (il 40% del campione). Niente log-rapporti compositivi: H3 vale 0 in 2 pazienti e meno dell'1% in 21, quindi il logaritmo esploderebbe.
-- **Filtro per correlazione**: Spearman sulle sole 95 pazienti del training, soglia |ρ| > 0,9. In una coppia sopra soglia si scarta la feature con priorità più bassa, secondo un ordine fissato prima: `tum_vol` (mai scartato, è un nodo del DAG) > frazioni > entropia > adiacenza > frammentazione; dentro ogni gruppo vale l'ordine degli habitat. **Con k = 3 non si scarta nulla**: la correlazione più alta nel training è 0,74 (entropia e adiacenza).
+- **Filtro per correlazione**: Spearman sulle sole 95 pazienti del training, soglia |ρ| > 0,9. In una coppia sopra soglia si scarta la feature con priorità più bassa, secondo un ordine fissato prima: `tum_vol` (mai scartato, è un nodo del DAG) > frazioni > entropia > adiacenza > frammentazione; dentro ogni gruppo vale l'ordine degli habitat. **Con k = 3 non si scarta nulla**: la correlazione più alta nel training, in valore assoluto, è 0,79 (`frac_h3` e `frag_h3`).
 - **Feature candidate per i modelli (k = 3, 8)**: `tum_vol`, `frac_h2`, `frac_h3`, `entropy`, `adj`, `frag_h1`, `frag_h2`, `frag_h3`.
 - **Analisi di sensibilità**:
   - **maschera erosa** (`outputs/features_eroded2d.csv`): stesse feature calcolate solo sui voxel di `eroded2d`, con lo stesso elenco dell'analisi principale (nessun nuovo filtro), per un confronto diretto;
@@ -266,7 +322,7 @@ Decidilo subito, perché se la scelta arriva tardi blocca tutto il resto.
   - *nessuna soglia sulle regioni*, oppure *10 mm³* (mediana 36 regioni): il conteggio misurerebbe soprattutto il rumore;
   - *numero di regioni grezzo*, lasciando al volume nel modello il compito di correggerlo: è in buona parte una copia del volume. *Numero di regioni per cm³*: corregge troppo;
   - *tre adiacenze per coppia nei modelli*: dipendono molto dalle frazioni (`adj_h1h2` ha ρ = −0,83 con `frac_h3`) e insieme all'indice globale sarebbero ridondanti, perché lo sommano;
-  - *togliere H2 invece di H1* (H2 è l'habitat meno stabile, diviso in due dalla GMM) e *togliere H3* (si perderebbe l'habitat più interessante dal punto di vista biologico);
+  - *togliere H2 invece di H1* (H2 è l'habitat meno stabile, diviso in due dalla GMM): scartata perché l'instabilità sta sul confine H1/H2, quindi riguarda entrambe le frazioni; *togliere H3* (si perderebbe l'habitat più interessante dal punto di vista biologico);
   - *correlazione di Pearson*: sensibile agli estremi e limitata alle relazioni lineari;
   - *frammentazione = 0 per un habitat assente*: 0 significherebbe "blocco unico", che non è vero;
   - *frammentazione calcolata anche per gli habitat sotto i 50 mm³*: nessun valore mancante in più, ma in 19 pazienti `frag_h3` sarebbe un numero casuale;
@@ -295,11 +351,31 @@ Decidilo subito, perché se la scelta arriva tardi blocca tutto il resto.
     - **principale**: M0 = sottotipo + età + volume; M1 = M0 + feature degli habitat. Così M1 − M0 misura solo l'eterogeneità, in modo coerente con il DAG;
     - **secondaria**: M0 come nella proposta (HR, HER2, età) e M1 = M0 + volume + feature degli habitat.
 
-    Le due versioni si riportano entrambe, qualunque sia il risultato;
+    Le due versioni si riportano entrambe, qualunque sia il risultato. Ancora da decidere, prima di guardare la pCR: se M2 ("solo habitat") include il volume. `tum_vol` è tra le feature candidate di `features_selection.csv`, ma M2 per definizione non dovrebbe contenerlo;
   - imputare la frammentazione mancante (H3 in 19 pazienti, H2 in 2 nell'analisi principale), stimandola sul training;
   - trasformare `tum_vol` (per esempio con il logaritmo), che è molto asimmetrico;
   - nell'analisi k = 2 valutare se togliere l'entropia, ridondante con `frac_h2`;
-  - con I-SPY2 ricontrollare le distribuzioni e il filtro di correlazione.
+  - con I-SPY2 ricontrollare le distribuzioni e il filtro di correlazione (**fatto, vedi sotto**).
+
+**Estensione a I-SPY2** (28/12/2026, senza leggere la pCR). Stesse definizioni e soglie, con gli habitat del modello stimato sulle due coorti; questi numeri sostituiscono quelli su I-SPY1.
+- **`outputs/features.csv`: 1.125 pazienti** (866 train, 129 val, 130 test; 160 I-SPY1 e 965 I-SPY2), con le versioni `features_eroded2d.csv` e `features_k2.csv`.
+- **Filtro di correlazione ricalcolato sul training: non si scarta nulla**, restano le 8 feature. La correlazione più alta è −0,81 (`frac_h3` e `frag_h3`), poi +0,68 (`entropy` e `adj`) e −0,58 (`frac_h2` e `frag_h2`). Il risultato vale anche dentro ogni coorte (massimo 0,85 in I-SPY1, tra `entropy` e `adj`, e 0,82 in I-SPY2). Nessuna scartata nemmeno con k = 2.
+
+| Feature | Train | Val | Test | I-SPY1 | I-SPY2 |
+|---|---|---|---|---|---|
+| `entropy` | 0,87 [0,73–0,95] | 0,84 | 0,83 | 0,67 | 0,88 |
+| `adj` | 0,24 [0,18–0,29] | 0,23 | 0,22 | 0,21 | 0,24 |
+| `frag_h1` | 0,26 [0,09–0,62] | 0,29 | 0,25 | 0,50 | 0,24 |
+| `frag_h2` | 0,25 [0,12–0,50] | 0,24 | 0,30 | 0,47 | 0,23 |
+| `frag_h3` | 0,15 [0,05–0,48] | 0,14 | 0,21 | 0,12 | 0,17 |
+
+- **Frammentazione mancante** (habitat sotto 50 mm³): H1 in 16 pazienti, H2 in 3, H3 in 43 (nel training 10, 3 e 31). Segue la coorte: H1 manca soprattutto in I-SPY1 (15 su 16), H3 in I-SPY2 (37 su 43). Sostituisce i conteggi indicati sopra per l'imputazione.
+- **Dimensione del tumore**: le feature dei modelli dipendono poco da `tum_vol` (|ρ| ≤ 0,26), il numero di regioni molto di più (0,66–0,72): confermata la scelta della frammentazione.
+- **Risoluzione**: il voxel mediano è 1,24 mm³ in I-SPY1 e 0,79 in I-SPY2. Dentro ogni coorte le feature dipendono poco dal volume del voxel (|ρ| ≤ 0,17).
+- **Maschera erosa**: Spearman con la maschera intera tra 0,86 e 0,98, tranne `frag_h2` (0,69), come su I-SPY1. Restano almeno 39 voxel per paziente.
+- **Pazienti escluse** (`features_qc_excluded.csv`, 23): per le 13 a bassa captazione le feature usano **tutta la maschera** (colonna `maschera`), per le altre i voxel validi. Nelle 13 H3 è quasi assente (al massimo il 2,9%): è atteso, perché hanno PE basso per costruzione.
+- **Effetto del nuovo modello su I-SPY1** (160 pazienti, Spearman tra vecchie e nuove feature): molto alto per `frac_h1` e `frac_h3` (0,98 e 0,99), più basso per `entropy` (0,52) e `adj` (0,57). Queste due dipendono quindi dal modello scelto: da tenere presente nell'interpretazione.
+- **Revisione di fine fase**: habitat riassegnati e frazioni, entropia e adiacenza ricalcolate con codice indipendente, tutto coincidente; modello stimato solo sulle 866 pazienti di training; nessuna colonna della pCR nei file.
 
 ---
 
@@ -330,8 +406,8 @@ Il volume entra in M0 nell'analisi principale. La versione con M0 = HR, HER2, et
 
 **Cosa fare**
 1. **DAG.** Disegna il grafo: sottotipo (HR, HER2) → habitat → pCR; sottotipo → pCR; età come confondente.
-2. **Effetto aggiustato.** Con DoWhy stima l'effetto dell'eterogeneità sulla pCR, aggiustando per sottotipo ed età.
-3. **Mediazione.** Stima l'effetto naturale diretto e indiretto: quanta parte dell'effetto del sottotipo sulla pCR passa attraverso gli habitat. Puoi usare il metodo di regressione, oppure `statsmodels.stats.mediation`.
+2. **Effetto aggiustato.** Con DoWhy stima l'effetto dell'eterogeneità sulla pCR, aggiustando per sottotipo, età, **volume e coorte** (nel DAG il volume e la coorte influenzano sia gli habitat sia la pCR).
+3. **Mediazione.** Stima l'effetto naturale diretto e indiretto: quanta parte dell'effetto del sottotipo sulla pCR passa attraverso gli habitat. I mediatori sono due in sequenza (volume → habitat), quindi `statsmodels.stats.mediation`, che ne gestisce uno solo, non basta. *Proposta, da approvare con il relatore*: scomporre l'effetto totale in via volume, via habitat oltre il volume e diretto (che comprende la terapia), in differenze di probabilità, con due modelli logistici per la pCR (senza e con gli habitat) e pesi per età e coorte (VanderWeele e Vansteelandt 2014; Steen 2017). Sensibilità: effetti interventional (Vansteelandt e Daniel 2017).
 4. **Robustezza**: test di confutazione di DoWhy (placebo treatment, random common cause, data subset), E-value e intervalli di confidenza con il bootstrap.
 
 **Come**

@@ -23,8 +23,10 @@ Cosa fa:
      piu' bassa (tum_vol > frazioni > entropia > adiacenza > frammentazione);
   4. ripete tutto per le analisi di sensibilita': maschera erosa nel piano (`eroded2d`, stesso
      elenco di feature dell'analisi principale) e k = 2 (filtro ricalcolato sul training);
-  5. calcola le stesse feature (k = 3, maschera intera) per le 6 pazienti escluse in Fase 2,
-     in un file a parte, solo per l'analisi di sensibilita' della Fase 5;
+  5. calcola le stesse feature (k = 3) per le pazienti escluse in Fase 2, in un file a parte,
+     solo per l'analisi di sensibilita' della Fase 5. Per quelle a bassa captazione (meno del 50%
+     di voxel validi e nessun voxel con PE <= 0) si usa tutta la maschera, non solo PE >= 0,70
+     (colonna `maschera`);
   6. salva outputs/features.csv (analisi principale), outputs/features_eroded2d.csv,
      outputs/features_k2.csv, outputs/features_qc_excluded.csv, outputs/features_selection.csv
      e outputs/features_report.txt.
@@ -39,7 +41,9 @@ Decisioni (concordate, vedi docs/roadmap.md, Fase 4):
   - contatti pesati con l'area della faccia: l'indice non dipende dallo spessore delle fette.
 """
 
+import importlib.util
 import io
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -49,6 +53,7 @@ from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "outputs"
+N_JOBS = 4
 
 K_MAIN = 3
 MIN_REGION_MM3 = 50.0       # regioni piu' piccole escluse dal conteggio
@@ -194,19 +199,58 @@ def load_patients(excluded=False):
     return df.sort_values("pid").reset_index(drop=True)
 
 
+def is_low_uptake(pe_in_mask, frac_valid):
+    """Tumore a bassa captazione: meno del 50% di voxel validi ma PE sempre > 0 nella maschera
+    (se ci sono PE <= 0 il problema e' l'acquisizione, come in ISPY1_1156)."""
+    return bool(frac_valid < 0.5 and np.nanmin(pe_in_mask) > 0)
+
+
+def whole_mask_habitats(pid, k):
+    """Habitat di tutta la maschera (anche PE < 0,70) con il modello congelato della Fase 3."""
+    spec = importlib.util.spec_from_file_location("habitats", ROOT / "src" / "03_habitats.py")
+    hb = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hb)
+    mod = np.load(OUT / f"habitat_model_k{k}.npz")
+    scaler = {"lo": mod["clip_lo"], "hi": mod["clip_hi"], "mean": mod["mean"], "sd": mod["sd"]}
+    m = hb.load_map(pid)
+    sel = m["reason"] > 0
+    Z = hb.apply_scaler(hb.features(m["pe"][sel], m["late"][sel]), scaler)
+    return hb.labels_to_volume(sel, hb.nearest_center(Z, mod["centers_z"]))
+
+
+def table_row(r, k, mask):
+    """Riga della tabella per una paziente (r = dizionario con pid e colonne della coorte)."""
+    z = np.load(OUT / f"habitats_k{k}" / f"{r['pid']}.npz")
+    if int(z["k"]) != k:
+        raise ValueError(f"{r['pid']}: k del file diverso da {k}")
+    hab = z["habitat"]
+    if mask == "eroded2d":
+        hab = np.where(z["eroded2d"], hab, 0).astype(hab.dtype)
+    elif mask == "tutta":
+        hab = whole_mask_habitats(r["pid"], k)
+    return {**r, **patient_features(hab, z["spacing_zyx"], k)}
+
+
 def build_table(df, k, mask):
-    rows = []
-    for _, r in df.iterrows():
-        z = np.load(OUT / f"habitats_k{k}" / f"{r['pid']}.npz")
-        if int(z["k"]) != k:
-            raise ValueError(f"{r['pid']}: k del file diverso da {k}")
-        hab = z["habitat"]
-        if mask == "eroded2d":
-            hab = np.where(z["eroded2d"], hab, 0).astype(hab.dtype)
-        row = r.to_dict()
-        row.update(patient_features(hab, z["spacing_zyx"], k))
-        rows.append(row)
-    return pd.DataFrame(rows)
+    recs = df.to_dict("records")
+    with ProcessPoolExecutor(N_JOBS) as ex:      # map restituisce i risultati in ordine
+        return pd.DataFrame(ex.map(table_row, recs, [k] * len(recs), [mask] * len(recs),
+                                   chunksize=8))
+
+
+def build_excluded(k):
+    """Feature delle escluse: tutta la maschera per quelle a bassa captazione, voxel validi per
+    le altre."""
+    df = load_patients(excluded=True)
+    qc = pd.read_csv(OUT / "maps_qc.csv").set_index("pid")["frac_valid"]
+    low = []
+    for pid in df["pid"]:
+        m = np.load(OUT / "maps" / f"{pid}.npz")
+        low.append(is_low_uptake(m["pe"][m["reason"] > 0], qc[pid]))
+    low = np.array(low)
+    out = pd.concat([build_table(df[~low], k, "intera").assign(maschera="voxel validi"),
+                     build_table(df[low], k, "tutta").assign(maschera="tutta")])
+    return out.sort_values("pid").reset_index(drop=True)
 
 
 # --------------------------------------------------------------------------
@@ -222,6 +266,7 @@ def describe(tab, k):
             + ["entropy", "adj"] + [c for c in tab if c.startswith("adj_h")]
             + [f"frag_h{h}" for h in range(1, k + 1)] + [f"nreg_h{h}" for h in range(1, k + 1)])
     out = {s: [med_iqr(g[c]) for c in cols] for s, g in tab.groupby("split")}
+    out.update({s: [med_iqr(g[c]) for c in cols] for s, g in tab.groupby("cohort")})
     out["NaN"] = [int(tab[c].isna().sum()) for c in cols]
     return pd.DataFrame(out, index=cols)
 
@@ -231,8 +276,11 @@ def report_analysis(name, k, mask, tab, cand, kept, dropped, rho_train):
     print(f"ANALISI: {name}  (k = {k}, maschera {mask})")
     print("=" * 74)
     print(f"Pazienti: {len(tab)}  " + "  ".join(
-        f"{s}: {n}" for s, n in tab["split"].value_counts().sort_index().items()))
-    print("\nFeature per paziente: mediana [p25-p75] per split; ultima colonna = NaN")
+        f"{s}: {n}" for s, n in tab["split"].value_counts().sort_index().items())
+        + "   (" + ", ".join(f"{c}: {n}" for c, n in
+                             tab["cohort"].value_counts().sort_index().items()) + ")")
+    print("\nFeature per paziente: mediana [p25-p75] per split e per coorte; "
+          "ultima colonna = NaN")
     print(describe(tab, k).to_string())
     with pd.option_context("display.float_format", "{:.2f}".format, "display.width", 200):
         print("\nSpearman sul training tra le feature candidate per i modelli")
@@ -310,18 +358,18 @@ def main():
             print(f"  {r['pid']}  ({r['split']})  mask_frac_in_crop = {r['mask_frac_in_crop']:.4f}")
         print(f"  totale: {len(fl)}")
 
-    # pazienti escluse in Fase 2 (problemi di acquisizione): solo per la sensibilita' in Fase 5
-    exc = build_table(load_patients(excluded=True), K_MAIN, "intera")
+    # pazienti escluse in Fase 2: solo per la sensibilita' in Fase 5
+    exc = build_excluded(K_MAIN)
     exc.to_csv(OUT / "features_qc_excluded.csv", index=False)
     with redirect_stdout(buf):
         print("\n" + "=" * 74)
-        print("PAZIENTI ESCLUSE IN FASE 2 (solo sensibilita'; k = 3, maschera intera)")
+        print("PAZIENTI ESCLUSE IN FASE 2 (solo sensibilita'; k = 3; bassa captazione = tutta la maschera)")
         print("=" * 74)
         with pd.option_context("display.float_format", "{:.3f}".format, "display.width", 200):
-            print(exc[["pid", "split", "n_valid"] + model_candidates(K_MAIN)].to_string(index=False))
+            print(exc[["pid", "split", "maschera", "n_valid"] + model_candidates(K_MAIN)].to_string(index=False))
 
     pd.DataFrame(sel_rows).to_csv(OUT / "features_selection.csv", index=False)
-    head = ("FASE 4 - BIOMARCATORI DI ETEROGENEITA' (I-SPY1, pazienti con exclude == False)\n"
+    head = ("FASE 4 - BIOMARCATORI DI ETEROGENEITA' (I-SPY1 + I-SPY2, pazienti con exclude == False)\n"
             f"Regioni: 26 vicini, conteggio solo >= {MIN_REGION_MM3:g} mm^3; frammentazione = "
             "1 - frazione nella regione piu' grande;\nadiacenza = quota della superficie di "
             "contatto (facce pesate in mm^2) tra habitat diversi; entropia / log k.\n"
