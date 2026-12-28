@@ -515,6 +515,72 @@ Servono a capire il risultato, non a sostituirlo: **la conclusione della Fase 5 
 - Definisci il DAG come stringa `networkx`/`gml` e passalo a `dowhy.CausalModel`. Segui i quattro passi della libreria: model, identify, estimate, refute.
 - Lavora su tutta la coorte I-SPY. Qui non stai predicendo, stai stimando effetti, quindi non serve lo split.
 
+**Decisioni prese DOPO i risultati della Fase 5 e PRIMA di calcolare qualunque effetto causale** (28/12/2026)
+
+Queste scelte arrivano quando si sa già che gli habitat non migliorano la previsione sul test e che il sottotipo spiega meno dell'1% della loro variabilità. Valgono quindi meno di scelte fatte alla cieca, e va detto.
+- **1. Domanda causale: resta quella prevista**, sottotipo → volume → habitat → pCR. L'effetto si riporta con il suo intervallo anche se è vicino a zero.
+  - *Perché*: è la domanda fissata prima dei risultati e la parte più originale del lavoro. Cambiarla ora vorrebbe dire scegliere l'ipotesi conoscendo già i dati (HARKing, Kerr 1998, PMID 15647155, abstract letto).
+  - *Cosa ci si aspetta*: un effetto via habitat quasi nullo, perché sono deboli sia sottotipo → habitat sia habitat → pCR. Un intervallo stretto intorno a zero risponde comunque alla domanda; uno largo vuol dire che i dati non bastano.
+  - *Limite*: il sottotipo non si può assegnare come una terapia. "Effetto" va letto come scomposizione di una differenza sotto le ipotesi del DAG (VanderWeele e Robinson 2014, PMID 24887159, stesso problema per la razza).
+  - *Alternativa scartata*: *cambiare domanda causale* dopo aver visto la Fase 5.
+- **2. Esposizione: sottotipo in tre gruppi, con HR+/HER2− come riferimento.** Due confronti: HER2+ contro HR+/HER2− e triplo negativo contro HR+/HER2−. Controllo con quattro gruppi (HER2+ diviso in HR+/HER2+ e HR−/HER2+).
+  - *Perché*: sono i gruppi della Tabella 1 e quelli usati per la pCR in I-SPY 1 (Esserman 2012, PMID 22649152, abstract letto). Il riferimento è il gruppo più numeroso e con meno pCR: 440 pazienti (71 pCR), contro 288 HER2+ (131) e 397 triplo negative (153). Ogni sottotipo è presente in tutte e due le coorti (minimo 43 pazienti) e in tutte le fasce d'età (minimo 41).
+  - *Limite*: HER2+ mescola HR+/HER2+ (174 pazienti, 61 pCR) e HR−/HER2+ (114, 70 pCR). Per questo c'è il controllo a quattro gruppi. La Fase 5 usava HR e HER2 come due variabili: qui servono gruppi da confrontare.
+  - *Alternativa scartata*: *HR e HER2 separati* (risponde a un'altra domanda, l'effetto di un recettore a parità dell'altro; senza interazione assume che HR pesi uguale nelle HER2+ e nelle HER2−).
+- **3. Metodo di mediazione: due mediatori in fila (volume → habitat), habitat come blocco unico, risultato in punti percentuali di pCR.** Per ogni confronto l'effetto totale si divide in tre parti che, sommate, danno il totale: *via volume* (compreso volume → habitat), *via habitat oltre il volume*, *diretto* (compresa la terapia). Si riporta anche la somma delle due parti mediate (volume e habitat insieme).
+  - *Come si calcola*: pesi per età e coorte, stimati sui tre gruppi, che rendono i gruppi confrontabili; pCR media pesata per i due estremi; due logistiche per la pCR (con sottotipo, volume, età e coorte; senza e con le 7 feature degli habitat, senza interazioni) per i passi intermedi, applicate alle pazienti HR+/HER2− come se avessero l'altro sottotipo. Intervalli al 95% con il bootstrap sulle pazienti, rifacendo pesi e modelli ogni volta.
+  - *Perché*: il volume influenza gli habitat, quindi analizzare un mediatore alla volta non è valido (VanderWeele e Vansteelandt 2014, PMID 25580377, passaggi sul metodo letti nel testo; Steen 2017, PMID 28472328, abstract). Differenze di probabilità e non odds ratio, perché la pCR non è rara (31%). Media sulla popolazione: Muller e MacLehose 2014 (PMID 24603316, abstract).
+  - *Prova prima di usarlo*, con pCR inventata e struttura dei dati simile alla nostra (1.125 pazienti, 240 ripetizioni, 200 bootstrap ciascuna; HER2+): effetto via habitat vero 0 / 0,3 / 9,5 punti, stima media 0,0 / 0,3 / 9,4, semiampiezza dell'intervallo 1,4 / 1,5 / 6,2; copertura degli intervalli 92-98%.
+  - *Limiti*: serve che non ci siano cause comuni non misurate; la più dubbia è la proliferazione (Ki-67, grado), che non abbiamo. Separare volume e habitat richiede anche che i due non abbiano cause comuni non misurate; la loro somma no. Senza interazioni si assume che gli habitat pesino allo stesso modo in tutti i sottotipi (in Fase 5 interazione p = 0,74): la versione con interazioni è un controllo, più incerto.
+  - *Alternative scartate*: *`statsmodels` con un mediatore alla volta* (non valido qui); *solo volume e habitat insieme* (non risponde alla domanda sugli habitat).
+- **4. Pazienti: tutte le 1.125** (440 HR+/HER2−, 288 HER2+, 397 triplo negative), test compreso, come previsto dalla roadmap.
+  - *Perché*: qui si stima un effetto, non si valuta una previsione, quindi servono più pazienti possibile e l'intera coorte. Il test è anche il gruppo in cui il legame habitat → pCR non è stato confermato: toglierlo vorrebbe dire tenere quasi solo i dati favorevoli. I modelli della Fase 5 e la loro valutazione non cambiano. Fonti sulla differenza tra previsione e causalità: van Diepen 2017 (PMID 28339854) e Ramspek 2021 (PMID 34392488), abstract letti; il ragionamento sul test è nostro.
+  - *Limite*: sono le stesse pazienti della Fase 5, quindi **la Fase 6 non è una conferma indipendente**.
+  - Valori mancanti riempiti come in Fase 5, con le stesse regole stimate sul training (età 49 anni per 3 pazienti, frammentazione dalle 20 più simili per 61); sono trattati come misurati.
+  - *Alternativa scartata*: *senza il test* (995 pazienti: si perde precisione senza un vantaggio, perché non c'è un modello da mettere alla prova).
+- **5. Effetto aggiustato habitat → pCR: entropia come misura principale**, le altre sei feature degli habitat come secondarie, una alla volta, con correzione di Holm. Effetto = pCR media attesa con l'entropia al 75° percentile (0,94, per esempio 50% / 25% / 25%) meno quella attesa al 25° (0,72, per esempio 70% / 22% / 8%), in punti percentuali, con una logistica.
+  - *Aggiustamento*: sottotipo, età, volume, coorte. È l'insieme che DoWhy ricava dal DAG. Le altre feature degli habitat restano fuori, perché descrivono la stessa cosa.
+  - *Perché l'entropia*: misura direttamente quanto gli habitat sono mescolati, in un solo numero, ed è una misura già usata per la pCR (Zhu 2026, con habitat costruiti in modo diverso).
+  - *Limiti*: non dice quale habitat prevale; dipende dal modello degli habitat (in I-SPY1 Spearman 0,52 tra il vecchio e il nuovo modello, Fase 4). Nessuno può assegnare un'entropia: è un'associazione aggiustata, causale solo se il DAG è giusto (Hernán e Taubman 2008, PMID 18695657, abstract, stesso problema per l'obesità). La scelta non è alla cieca: in M1 (Fase 5) l'odds ratio dell'entropia era 1,39 [1,00–1,94].
+  - *Alternativa scartata*: *adiacenza* (tiene conto dello spazio, ma è la feature con il legame più netto in Fase 5: sceglierla ora vorrebbe dire scegliere il risultato migliore).
+- **6. Controlli di robustezza, elenco chiuso: si riportano tutti.**
+  - *Mediazione*: sola I-SPY2; k = 2; quattro sottotipi; volume e habitat con peso diverso in ogni sottotipo (interazioni); con le 23 escluse; effetti *interventional* (Vansteelandt e Daniel 2017, PMID 27922534, parti sul metodo lette nel testo).
+  - *Effetto dell'entropia*: sola I-SPY2; k = 2; relazione curva (termine al quadrato); tre test di DoWhy (placebo, causa comune casuale, sottoinsieme dell'80%; Sharma e Kiciman 2020, arXiv 2011.04216).
+  - *Confondente nascosto*: E-value per l'effetto dell'entropia (VanderWeele e Ding 2017, PMID 28693043) e per quello via habitat (Smith e VanderWeele 2019, PMID 31348008), abstract letti.
+  - *Lettura fissata prima dei risultati*, sulla sola analisi principale: intervallo tutto da una parte dello zero = effetto compatibile con il DAG, se ne dice la dimensione; intervallo che comprende lo zero = **effetto non dimostrato**, e si dice il più grande ancora compatibile con i dati. I controlli non cambiano la conclusione.
+  - *Limiti*: superare i test di DoWhy non dimostra che il DAG è giusto; con un effetto quasi nullo l'E-value dice poco; con tanti controlli uno può risultare significativo per caso.
+  - *Nota tecnica*: DoWhy 0.8 è la versione più recente installabile con Python 3.14 e non è compatibile con `networkx` 3.7 e `pandas` 3.1. Si usa con un adattatore per una funzione rinominata e uno stimatore nostro (logistica e differenza di probabilità medie).
+
+**Risultati** (28/12/2026; script `src/06_causal.py`, test `tests/test_06_causal.py`, report `outputs/causal_report.txt`, tabella `outputs/causal_effects.csv`; 1.125 pazienti, 355 pCR, 2.000 bootstrap)
+
+*Mediazione, analisi principale* (punti percentuali di pCR, intervallo al 95%)
+
+| | HER2+ contro HR+/HER2− | Triplo negativo contro HR+/HER2− |
+|---|---|---|
+| Totale | **+29,2** [+22,2; +35,7] | **+22,1** [+16,4; +27,7] |
+| Via volume | −0,5 [−2,2; +1,1] | −1,0 [−2,4; +0,2] |
+| **Via habitat, oltre il volume** | **+0,1 [−1,4; +1,7]** | **−0,1 [−1,5; +1,2]** |
+| Diretto (compresa la terapia) | +29,6 [+22,9; +35,9] | +23,2 [+17,3; +28,9] |
+| Volume + habitat insieme | −0,4 [−2,5; +1,8] | −1,2 [−3,0; +0,6] |
+
+- **Conclusione, con la lettura fissata prima**: l'intervallo comprende lo zero, quindi **un effetto del sottotipo che passa dagli habitat non è dimostrato**. Il più grande ancora compatibile con i dati è circa +1,7 punti su 29 per HER2+ e circa 1,5 punti in valore assoluto su 22 per il triplo negativo. Quasi tutta la differenza di pCR tra i sottotipi è "diretta", cioè non passa né dal volume né dagli habitat misurati qui.
+- **È un risultato informativo**, perché gli intervalli sono stretti: vale però per *questi* habitat e se le ipotesi del DAG sono vere. "Diretto" non vuol dire "solo biologia": comprende la terapia, che cambia con il sottotipo.
+- **Controlli**: via habitat sempre tra −0,5 e +0,5 punti e intervallo che comprende sempre lo zero (sola I-SPY2, k = 2, quattro sottotipi, interazioni, con le 23 escluse, effetti interventional). L'intervallo più largo è quello con le interazioni per HER2+: −0,4 [−2,8; +2,0].
+- **Quattro sottotipi**: l'effetto totale è molto diverso dentro le HER2+, +18,9 [+10,7; +26,4] per HR+/HER2+ e +44,9 [+34,5; +54,8] per HR−/HER2+. Via habitat −0,3 e +0,5.
+- **Pesi**: età media e quota di I-SPY1 uguali nei tre gruppi dopo la pesatura (48,6-48,7 anni; 14,2%); peso massimo 5,4, numerosità efficace almeno il 98%.
+
+*Effetto aggiustato dell'entropia* (75° contro 25° percentile)
+- Principale: pCR attesa da 31,8% a 31,1%, **−0,7 [−4,1; +2,8]**: **non dimostrato**. Sola I-SPY2 −0,2 [−4,1; +3,6]; k = 2 +1,0 [−1,6; +3,7]; relazione curva −0,7 [−6,0; +4,6].
+- DoWhy ricava dal DAG lo stesso aggiustamento (sottotipo, età, volume, coorte) e la stessa stima (−0,74). Placebo +0,06; causa comune casuale −0,73; sottoinsieme dell'80% −0,61: superati, ma con un effetto quasi nullo dicono poco.
+- **Secondarie** (una feature alla volta, p corretto con Holm): `adj` −4,8 [−8,6; −1,2], p = 0,0099, **Holm 0,060**; `frag_h2` +5,0 [+0,9; +9,3], Holm 0,11; `frag_h1` +4,6 [−0,3; +9,3], Holm 0,24; `frac_h3` +2,6, `frac_h2` −1,5 e `frag_h3` −2,1, Holm tra 0,65 e 0,70. Nessuna resta sotto 0,05 dopo la correzione. `adj` e `frag_h2` sono le stesse due viste in Fase 5 e le pazienti sono in gran parte le stesse: non è una conferma.
+- **Coerenza con la Fase 5**: in M1 l'entropia aveva odds ratio 1,39, qui da sola è vicina a zero. Non è una contraddizione: in M1 il peso è a parità delle altre feature degli habitat, tra cui l'adiacenza, che è correlata con l'entropia e ha segno opposto.
+
+*E-value*: entropia 1,18; via habitat 1,04 (HER2+) e 1,07 (triplo negativo); per tutti l'estremo dell'intervallo dà 1. Vuol dire che non c'è un effetto da "spiegare via", non che il risultato sia fragile. Un confondente nascosto potrebbe anche mascherare un effetto vero, e questi controlli non lo escludono.
+
+*Revisione di fine fase*: stime ricalcolate con codice indipendente (scikit-learn, preparazione dei dati rifatta), uguali al centesimo di punto; intervalli ricalcolati con un'altra implementazione e un altro seme (1.500 bootstrap), differenze entro 0,5 punti (entro 0,1 per la parte via habitat); 75 test superati (63 + 12), quelli nuovi su dati inventati con effetto noto; file della Fase 5 invariati; nessuna esclusa nell'analisi principale.
+
+*Limiti da dichiarare*: scelte fatte dopo la Fase 5; stesse pazienti della Fase 5; DAG non dimostrabile; proliferazione (Ki-67, grado) e terapia non osservate; HR+ definito in modo diverso nelle due coorti; valori mancanti trattati come misurati; la mediazione con un'esposizione non assegnabile è una scomposizione, non l'effetto di un intervento.
+
 **Perché.** È la parte "Causal AI" della proposta, riformulata in modo difendibile. Mette per iscritto le ipotesi (il DAG) e verifica quanto i risultati reggono se quelle ipotesi sono sbagliate. Nella mia ricerca è anche l'aspetto più nuovo del tuo lavoro.
 
 ---

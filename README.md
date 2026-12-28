@@ -12,7 +12,7 @@ Dati: coorti I-SPY1 e I-SPY2 del dataset pubblico BreastDCEDL (versione MinCrop:
 2. Clustering dei voxel tumorali in habitat cinetici (K-means / GMM a livello di popolazione).
 3. Biomarcatori di eterogeneità: frazioni degli habitat, entropia, frammentazione, adiacenza spaziale.
 4. Modelli predittivi (clinico, clinico + habitat, solo habitat) con AUC, accuratezza, sensibilità e specificità; analisi per sottotipo e tra coorti.
-5. Analisi causale: DAG esplicito, effetto aggiustato e mediazione (sottotipo → habitat → pCR) con DoWhy, test di confutazione ed E-value.
+5. Analisi causale: DAG esplicito, effetto aggiustato degli habitat con DoWhy e test di confutazione, mediazione con due mediatori in fila (sottotipo → volume → habitat → pCR) ed E-value.
 
 ## Struttura
 
@@ -22,7 +22,7 @@ dce-habitat-causal/
 ├── outputs/         # mappe, feature, figure, report (NON versionati)
 ├── scripts/         # script di shell (download dati)
 ├── src/             # codice Python della pipeline
-├── tests/           # test su dati sintetici (python tests/test_02_maps.py, tests/test_03_habitats.py, tests/test_04_features.py, tests/test_05_models.py, tests/test_05_models_extra.py)
+├── tests/           # test su dati sintetici (python tests/test_02_maps.py, tests/test_03_habitats.py, tests/test_04_features.py, tests/test_05_models.py, tests/test_05_models_extra.py, tests/test_06_causal.py)
 ├── docs/            # note di lavoro
 ├── requirements.txt
 └── README.md
