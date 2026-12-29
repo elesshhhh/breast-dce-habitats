@@ -111,7 +111,7 @@ Decidilo subito, perché se la scelta arriva tardi blocca tutto il resto.
   Le mappe delle escluse restano salvate, per l'analisi di sensibilità. Le soglie vengono dalla distribuzione di I-SPY1 e **vanno ricontrollate su I-SPY2**.
   Il flag informativo (> 10% della maschera con PE < 0,70 o con late ≤ pre) resta solo come segnalazione.
 - **Formato**: un `.npz` compresso per paziente in `outputs/maps/`, ritagliato sul riquadro della maschera, in float32. Contiene `pe`, `ser`, `late`, `valid`, `reason`, la posizione del ritaglio, la shape originale e lo spacing. Per I-SPY1 occupa 47 MB in tutto.
-- **Tolleranza ±5%** sulla variazione tardiva: solo per le frazioni descrittive (wash-out, plateau, crescita continua).
+- **Tolleranza ±5%** sulla variazione tardiva: solo per le frazioni descrittive (wash-out, plateau, crescita continua). Stesso valore in El Khouli 2009 (PMID 19770298), che però calcola la differenza rispetto alla pre e non alla early; altri studi usano ±10%.
 - **Verifiche sui file**: gli assi sono **(z, y, x)**. L'header NIfTI dichiara uno spacing di 1×1×1 mm, che è falso: lo spacing va preso dal CSV (`slice_thick`, `xy_spacing`).
 
 **Risultati su I-SPY1** (166 pazienti, 4.082.057 voxel nelle maschere)
@@ -136,7 +136,7 @@ Decidilo subito, perché se la scelta arriva tardi blocca tutto il resto.
   - (b) **le tre mappe contengono solo due informazioni indipendenti**. Vale infatti variazione tardiva = PE/(1+PE) · (1/SER − 1), perché tre immagini, una volta normalizzate rispetto alla pre, lasciano due gradi di libertà. Da decidere quali variabili dare al clustering (per esempio PE e SER, oppure tutte e tre).
 - **Cosa sono le mappe**: sono misure **semi-quantitative**, non grandezze fisiche assolute. Sono rapporti di intensità di segnale, adimensionali e dipendenti dal protocollo (tempi delle fasi, sequenza). Non misurano la concentrazione del mezzo di contrasto, né parametri farmacocinetici come Ktrans: con circa 2 minuti tra le fasi non sono stimabili (Hylton 2012). Sono però indicatori indiretti della fisiologia:
   - **PE** riflette quanto contrasto arriva in fretta, cioè perfusione, densità dei vasi e permeabilità;
-  - **SER** e **variazione tardiva** riflettono cosa succede dopo: il wash-out, tipico dei vasi tumorali immaturi e permeabili, contro l'accumulo continuo, tipico di tessuto più stromale o fibrotico;
+  - **SER** e **variazione tardiva** riflettono cosa succede dopo: il wash-out, associato a una maggiore densità di vasi (Esserman 1999, 32 pazienti), contro l'accumulo continuo. Sono indicatori indiretti;
   - essendo rapporti rispetto alla pre, si annulla la scala di intensità propria di ogni esame, e questo li rende confrontabili tra pazienti e scanner.
 
   Servono come "coordinate" di ogni voxel per il clustering degli habitat (Fase 3).
@@ -194,13 +194,13 @@ Decidilo subito, perché se la scelta arriva tardi blocca tutto il resto.
   - *trasformazione sui ranghi*: rende uniformi le distribuzioni, i cluster tendono a diventare fasce di quantili e le distanze perdono significato;
   - *standardizzazione robusta (mediana/IQR) senza taglio*: gli estremi restano estremi e con K-means tirano i centroidi;
   - *campione casuale globale*: le pazienti conterebbero in proporzione al volume del tumore. *Tutti i voxel pesati 1/n per paziente*: equivalente al campione bilanciato, ma molto più lento;
-  - *GMM come principale*: con circa 180 mila voxel che non seguono davvero una miscela di gaussiane, il BIC tende a premiare sempre più componenti (qui è piatto tra 4 e 6), quindi come criterio per k è poco affidabile. K-means assegna ogni voxel a un solo habitat ed è il metodo più usato negli studi sugli habitat;
+  - *GMM come principale*: con circa 180 mila voxel che non seguono davvero una miscela di gaussiane, il BIC tende a premiare sempre più componenti (qui è piatto tra 4 e 6), quindi come criterio per k è poco affidabile. K-means assegna ogni voxel a un solo habitat ed è molto usato negli studi sugli habitat;
   - *gomito*: non c'è un punto netto. *Silhouette massima*: premia k = 2;
   - *k = 4*: è il minimo del BIC e corrisponde ai quadranti perfusione alta/bassa × wash-out/crescita, ma ha la stabilità più bassa (ARI 0,45), perché esistono due divisioni quasi equivalenti tra cui il modello oscilla;
   - *nomi scelti a mano*: meno riproducibili se il clustering viene rifatto, per esempio con I-SPY2.
 - **Ordine e nomi degli habitat**: numerati per PE crescente del centroide (a parità, per variazione tardiva). Il nome è dato da una regola:
   - perfusione "alta" o "bassa" rispetto al PE mediano del campione del training (1,52);
-  - forma della curva dalla variazione tardiva mediana dell'habitat, con tolleranza ±5% (Kuhl).
+  - forma della curva dalla variazione tardiva mediana dell'habitat, con tolleranza ±5%. Le tre forme sono di Kuhl 1999; il valore ±5% no (vedi Fase 2).
 
   Il valore 0 nelle mappe indica i voxel non validi. I nomi prodotti dalla regola per k = 3 e k = 2 sono stati controllati e confermati.
 - **Formato**: per ogni k ci sono:
@@ -263,6 +263,7 @@ Decidilo subito, perché se la scelta arriva tardi blocca tutto il resto.
   | H2 | perfusione bassa, crescita continua | 32% | 0,95 [0,81–1,17] | +0,20 [0,14; 0,29] |
   | H3 | perfusione alta, wash-out | 30% | 1,85 [1,61–2,24] | −0,08 [−0,16; 0,01] |
 
+- **Limite: i nomi dipendono dalla tolleranza** (controllo del 29/12/2026, sulle mediane qui sopra). *Decisione*: resta ±5%, fissato prima di vedere i risultati della pCR. Con ±10% H3 (−0,08) diventerebbe "plateau" come H1. Con la definizione di El Khouli 2009, cioè 5 punti rispetto alla pre, H1 diventerebbe "wash-out" (circa −0,08, stimato dalle mediane). Resta vero in ogni caso che H2 sale, H1 cala poco e H3 cala di più. Clustering, feature, modelli e analisi causale non usano questa soglia.
 - **Limite: l'accordo con la GMM scende a 0,36** (0,72 su I-SPY1). La GMM divide H1 tra due componenti (66% e 33%), una condivisa con H3 e l'altra con H2. Conferma che lo spazio è un continuo: la suddivisione è riproducibile con K-means, ma dipende dal metodo.
 - **Frazioni per paziente** (1.125 incluse, mediana). Gli split sono simili tra loro, le coorti no:
 
@@ -480,7 +481,7 @@ Il volume entra in M0 nell'analisi principale. La versione con M0 = HR, HER2, et
 - **Calibrazione** (livello, 0 = giusto; pendenza, 1 = giusta): test M0 +0,24 e 1,11, M1 +0,21 e 0,81; I-SPY1 M0 −0,34 e 1,27, M1 −0,30 e 0,90. In I-SPY1 la pCR è sovrastimata.
 - **Controllo aggiunto dopo aver visto il risultato (post hoc, solo per capirlo)**: se fosse vero il modello M1 del training, un guadagno così basso si vedrebbe nello 0,2% dei casi; se fosse vero M0, nel 16%. I dati del test somigliano di più a una situazione in cui gli habitat non aggiungono nulla.
 - **Spiegazioni possibili, non distinguibili con questi dati**: associazione casuale nel training, legame troppo debole per 7 feature in più (rumore aggiunto), differenze tra le pazienti dei gruppi.
-- **Confronto con Fridman 2026** (ViT, stesso dataset e stessi split): AUC 0,78 su 99 pazienti I-SPY2 e 0,68 su 35 I-SPY1; con le variabili cliniche 0,85 su I-SPY2, ma con anche profilo genomico e braccio di terapia. Il nostro M0 sulle 97 pazienti I-SPY2 dà 0,759 (modello stimato sulla sola I-SPY2). Pazienti non del tutto coincidenti: confronto indicativo.
+- **Confronto con Fridman 2026** (ViT, stesso dataset e stessi split): AUC 0,78 su 99 pazienti I-SPY2 e 0,68 su 35 I-SPY1; con le variabili cliniche 0,85 su I-SPY2 (DeLong p = 0,06), ma con anche profilo genomico e braccio di terapia. L'articolo non riporta un modello solo clinico, quindi non risponde alla domanda M0 contro M1. Il nostro M0 sulle 97 pazienti I-SPY2 dà 0,759 (modello stimato sulla sola I-SPY2). Pazienti non del tutto coincidenti: confronto indicativo.
 - **Revisione di fine fase**: verosimiglianza e AUC del test ricalcolate con codice indipendente (scikit-learn), previsioni identiche; intervallo del guadagno ricalcolato con il bootstrap [−0,086; +0,004]; nessuna paziente in comune tra training e test; split coerenti con la Fase 1 e nessuna esclusa nell'analisi principale; 58 test superati (43 + 15).
 - **Regola da qui in avanti**: il test è stato usato. Modelli e feature non si cambiano più per migliorarne il risultato.
 - *Punti aperti per la Fase 6*: se gli habitat aggiungono poco o nulla alla pCR oltre a sottotipo e volume, l'effetto del sottotipo che passa dagli habitat sarà probabilmente piccolo. Resta da stimare con il suo intervallo, ed è un risultato legittimo.

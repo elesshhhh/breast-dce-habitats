@@ -36,7 +36,7 @@
   - Tipo III: wash-out, calo del segnale (forte indicatore di malignità)
 - Nei tumori maligni: ~9% tipo I, ~34% tipo II, ~57% tipo III.
 - La forma della curva discrimina molto meglio della sola velocità di enhancement (specificità 83% contro 37%).
-- In pratica la soglia tra le classi è una piccola tolleranza sulla variazione late-vs-early (in letteratura es. ±5%).
+- In pratica la soglia tra le classi è una piccola tolleranza sulla variazione dopo il picco. Non viene da Kuhl: ±5% in El Khouli 2009 (rispetto alla pre), ±10% in Leong 2015 e Partridge 2014 (rispetto alla early).
 
 ## Conseguenze per il progetto
 
